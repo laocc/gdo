@@ -124,7 +124,7 @@ func OpenAt(path string, readOnly bool) (*sql.DB, error) {
 func openWithDSN(dsn string) (*sql.DB, error) {
 	db, openErr := sql.Open("sqlite", dsn)
 	if openErr != nil {
-		return nil, fmt.Errorf("打开 sqlite 失败 [%s]: %w", dsn, openErr)
+		return nil, fmt.Errorf("打开 sqlite [%s] 失败: %w", dsn, openErr)
 	}
 
 	// 单连接串行：SQLite 的写是文件级串行，连接多了只会互相等锁
@@ -133,7 +133,7 @@ func openWithDSN(dsn string) (*sql.DB, error) {
 
 	if pingErr := db.Ping(); pingErr != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("连接 sqlite 失败 [%s]: %w", dsn, pingErr)
+		return nil, fmt.Errorf("连接 sqlite [%s] 失败: %w", dsn, pingErr)
 	}
 	return db, nil
 }

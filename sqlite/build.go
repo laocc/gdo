@@ -371,7 +371,7 @@ func (builder *Builder) buildQuery() (string, []any, error) {
 func (builder *Builder) tableColumns() ([]string, error) {
 	rows, queryErr := builder.query("SELECT name FROM pragma_table_info(?)", builder.table)
 	if queryErr != nil {
-		return nil, fmt.Errorf("读取表结构失败 [%s]: %w", builder.table, queryErr)
+		return nil, fmt.Errorf("读取表[%s]结构失败: %w", builder.table, queryErr)
 	}
 	defer rows.Close()
 
@@ -408,7 +408,8 @@ func (builder *Builder) All(conditions ...any) ([]map[string]any, error) {
 
 	rows, queryErr := builder.query(query, queryArgs...)
 	if queryErr != nil {
-		return nil, fmt.Errorf("查询失败 [%s]: %w", query, queryErr)
+		return nil, fmt.Errorf("查询失败: %w", queryErr)
+		//return nil, fmt.Errorf("查询失败 [%s]: %w", query, queryErr)
 	}
 	results, buildErr2 := buildResult(rows)
 	if buildErr2 != nil {
@@ -460,7 +461,8 @@ func (builder *Builder) Paging(page int64, pageSize ...int64) ([]map[string]any,
 	}
 	var total uint64
 	if countErr := countRow.Scan(&total); countErr != nil {
-		return nil, nil, fmt.Errorf("统计总数失败 [%s]: %w", countQuery, countErr)
+		return nil, nil, fmt.Errorf("统计总数失败: %w", countErr)
+		//return nil, nil, fmt.Errorf("统计总数失败 [%s]: %w", countQuery, countErr)
 	}
 
 	builder.Limit(actualPageSize).Offset((page - 1) * actualPageSize)
@@ -549,11 +551,13 @@ func (builder *Builder) Insert(data map[string]any) (uint64, error) {
 
 	result, execErr := builder.exec(query, argList...)
 	if execErr != nil {
-		return 0, fmt.Errorf("插入失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("插入失败: %w", execErr)
+		//return 0, fmt.Errorf("插入失败 [%s]: %w", query, execErr)
 	}
 	lastInsertID, insertErr := result.LastInsertId()
 	if insertErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取自增ID失败 [%s]: %w", query, insertErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取自增ID失败: %w", insertErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取自增ID失败 [%s]: %w", query, insertErr))
 	}
 	if lastInsertID < 0 {
 		return 0, nil
@@ -599,11 +603,13 @@ func (builder *Builder) InsertBatch(rows []map[string]any) (uint64, error) {
 
 	result, execErr := builder.exec(query, argList...)
 	if execErr != nil {
-		return 0, fmt.Errorf("批量插入失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("批量插入失败: %w", execErr)
+		//return 0, fmt.Errorf("批量插入失败 [%s]: %w", query, execErr)
 	}
 	affectedRows, affectedErr := result.RowsAffected()
 	if affectedErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败: %w", affectedErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
 	}
 	return uint64(affectedRows), nil
 }
@@ -666,11 +672,13 @@ func (builder *Builder) Upsert(data map[string]any, conflictColumns []string, up
 
 	result, execErr := builder.exec(query, argList...)
 	if execErr != nil {
-		return 0, fmt.Errorf("upsert 失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("upsert 失败: %w", execErr)
+		//return 0, fmt.Errorf("upsert 失败 [%s]: %w", query, execErr)
 	}
 	affectedRows, affectedErr := result.RowsAffected()
 	if affectedErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败: %w", affectedErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
 	}
 	return uint64(affectedRows), nil
 }
@@ -732,11 +740,13 @@ func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, 
 
 	result, execErr := builder.exec(query, argList...)
 	if execErr != nil {
-		return 0, fmt.Errorf("更新失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("更新失败: %w", execErr)
+		//return 0, fmt.Errorf("更新失败 [%s]: %w", query, execErr)
 	}
 	affectedRows, affectedErr := result.RowsAffected()
 	if affectedErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败: %w", affectedErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
 	}
 	return uint64(affectedRows), nil
 }
@@ -757,11 +767,13 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 
 	result, execErr := builder.exec(query, builder.whereArgs...)
 	if execErr != nil {
-		return 0, fmt.Errorf("删除失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("删除失败: %w", execErr)
+		//return 0, fmt.Errorf("删除失败 [%s]: %w", query, execErr)
 	}
 	affectedRows, affectedErr := result.RowsAffected()
 	if affectedErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败: %w", affectedErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
 	}
 	return affectedRows, nil
 }
@@ -772,11 +784,13 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 func (builder *Builder) Exec(query string, args ...any) (int64, error) {
 	result, execErr := builder.exec(query, args...)
 	if execErr != nil {
-		return 0, fmt.Errorf("执行失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("执行失败 : %w", execErr)
+		//return 0, fmt.Errorf("执行失败 [%s]: %w", query, execErr)
 	}
 	affectedRows, affectedErr := result.RowsAffected()
 	if affectedErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败: %w", affectedErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
 	}
 	return affectedRows, nil
 }

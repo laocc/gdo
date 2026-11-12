@@ -571,7 +571,8 @@ func (builder *Builder) All(conditions ...any) ([]map[string]any, error) {
 	recordSQL(time.Since(queryBegin), query, queryArgs...)
 	if err != nil {
 		logError(fmt.Sprintf("Mysql执行 Query(%s)报错", query), err)
-		return nil, fmt.Errorf("MYSQL查询失败 [%s]: %w", query, err)
+		return nil, fmt.Errorf("MYSQL查询失败: %w", err)
+		//return nil, fmt.Errorf("MYSQL查询失败 [%s]: %w", query, err)
 	}
 	results, buildErr2 := buildResult(rows)
 	if buildErr2 != nil {
@@ -658,11 +659,13 @@ func (builder *Builder) InsertBatch(rows []map[string]any) (uint64, error) {
 	recordSQL(time.Since(execBegin), query, argList...)
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 InsertBatch(%s)报错", query), execErr)
-		return 0, fmt.Errorf("批量插入失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("批量插入失败: %w", execErr)
+		//return 0, fmt.Errorf("批量插入失败 [%s]: %w", query, execErr)
 	}
 	affectedRows, affectedErr := result.RowsAffected()
 	if affectedErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败: %w", affectedErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
 	}
 	return uint64(affectedRows), nil
 }
@@ -709,11 +712,13 @@ func (builder *Builder) Insert(data map[string]any) (uint64, error) {
 	recordSQL(time.Since(execBegin), query, argList...)
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Insert(%s)报错", query), execErr)
-		return 0, fmt.Errorf("插入失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("插入失败: %w", execErr)
+		//return 0, fmt.Errorf("插入失败 [%s]: %w", query, execErr)
 	}
 	lastInsertID, insertErr := result.LastInsertId()
 	if insertErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取自增ID失败 [%s]: %w", query, insertErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取自增ID失败: %w", insertErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取自增ID失败 [%s]: %w", query, insertErr))
 	}
 	return uint64(lastInsertID), nil
 }
@@ -757,11 +762,13 @@ func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, 
 	recordSQL(time.Since(execBegin), query, argList...)
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Update(%s)报错", query), execErr)
-		return 0, fmt.Errorf("更新失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("更新失败: %w", execErr)
+		//return 0, fmt.Errorf("更新失败 [%s]: %w", query, execErr)
 	}
 	affectedRows, affectedErr := result.RowsAffected()
 	if affectedErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败: %w", affectedErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
 	}
 
 	// 事务里不做存在性探测：查询不允许走事务，需要判断记录是否存在请在 mysql.Begin() 之前查好
@@ -777,7 +784,8 @@ func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, 
 			return 0, fmt.Errorf("未更新：没有符合条件（%s）的记录", strings.Join(builder.where, " AND "))
 		}
 		if queryErr != nil {
-			return 0, fmt.Errorf("更新后校验记录是否存在失败 [%s]: %w", verifyQuery, queryErr)
+			return 0, fmt.Errorf("更新后校验记录是否存在失败: %w", queryErr)
+			//return 0, fmt.Errorf("更新后校验记录是否存在失败 [%s]: %w", verifyQuery, queryErr)
 		}
 	}
 
@@ -808,7 +816,8 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 			return 0, fmt.Errorf("删除失败：没有符合条件的记录")
 		}
 		if verifyErr != nil {
-			return 0, fmt.Errorf("删除前校验记录是否存在失败 [%s]: %w", verifyQuery, verifyErr)
+			return 0, fmt.Errorf("删除前校验记录是否存在失败: %w", verifyErr)
+			//return 0, fmt.Errorf("删除前校验记录是否存在失败 [%s]: %w", verifyQuery, verifyErr)
 		}
 	}
 
@@ -822,11 +831,13 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 	recordSQL(time.Since(execBegin), query, builder.whereArgs...)
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Delete(%s)报错", query), execErr)
-		return 0, fmt.Errorf("删除失败 [%s]: %w", query, execErr)
+		return 0, fmt.Errorf("删除失败: %w", execErr)
+		//return 0, fmt.Errorf("删除失败 [%s]: %w", query, execErr)
 	}
 	affectedRows, affectedErr := result.RowsAffected()
 	if affectedErr != nil {
-		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
+		return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败: %w", affectedErr))
+		//return 0, builder.rollbackOnErr(fmt.Errorf("获取影响行数失败 [%s]: %w", query, affectedErr))
 	}
 	return affectedRows, nil
 }

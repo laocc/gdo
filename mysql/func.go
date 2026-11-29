@@ -93,8 +93,9 @@ func ParsePointText(pointText string) map[string]any {
 func splitFieldKey(rawKey string, operatorTable []string) (string, string) {
 	trimmedKey := strings.TrimSpace(rawKey)
 	for _, candidateOperator := range operatorTable {
-		if strings.HasSuffix(trimmedKey, candidateOperator) {
-			return strings.TrimSpace(strings.TrimSuffix(trimmedKey, candidateOperator)), candidateOperator
+		//if strings.HasSuffix(trimmedKey, candidateOperator) {
+		if before, ok := strings.CutSuffix(trimmedKey, candidateOperator); ok {
+			return strings.TrimSpace(before), candidateOperator
 		}
 	}
 	return trimmedKey, ""

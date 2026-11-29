@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -14,6 +15,10 @@ import (
 
 var connectionPools = make(map[string]*sql.DB)
 var poolsMutex sync.RWMutex
+
+// DefaultInstanceName 默认实例名，默认值为 "default"，可由 InitAllDB 的 defDB 参数覆盖。
+// 它对应的连接池统计由 Stats() 单独输出（系统状态里的 dbOpen 等），PoolHealth 不再重复列出。
+var DefaultInstanceName = "default"
 
 // DB 默认连接池（兼容旧代码）：优先指向名为 default 的实例，
 // 无 default 实例时取实例名字典序第一个（不再是"第一个初始化完成的"，避免 map 随机顺序带来不确定性）
@@ -57,11 +62,22 @@ func (cfg SetupMySQL) DSN() string {
 
 // InitAllDB 并发初始化所有 run=1 的 MySQL 实例连接池。
 // 各实例之间没有依赖，逐个初始化只是白等网络握手，所以并发进行。
-func InitAllDB(mysqlConfigs map[string]*SetupMySQL) error {
+// defDB 指定默认实例名（DB 指向它），不传或传空时默认为 "default"。
+func InitAllDB(mysqlConfigs map[string]*SetupMySQL, defDB ...string) error {
+	// 默认实例名：不传或传空时用 "default"
+	if len(defDB) > 0 && defDB[0] != "" {
+		DefaultInstanceName = defDB[0]
+	}
+
+	// 默认实例必须在配置中存在：缺失属于配置错误，无法降级，直接终止
+	if _, defaultExists := mysqlConfigs[DefaultInstanceName]; !defaultExists {
+		return fmt.Errorf("MySQL 配置缺少默认实例 [%s]，无法初始化", DefaultInstanceName)
+	}
+
 	// map 遍历顺序是随机的，先固化成有序切片：日志输出稳定，默认库选取也有确定性
 	instanceNames := make([]string, 0, len(mysqlConfigs))
 	for instanceName, mysqlCfg := range mysqlConfigs {
-		if !mysqlCfg.Run {
+		if !mysqlCfg.Run && instanceName != DefaultInstanceName {
 			log.Printf("[DB] %s: run=0, 跳过", instanceName)
 			continue
 		}
@@ -100,14 +116,14 @@ func InitAllDB(mysqlConfigs map[string]*SetupMySQL) error {
 		return fmt.Errorf("初始化实例 [%s] 失败: %w", instanceNames[index], initErr)
 	}
 
-	// 固定顺序登记；默认库优先名为 default 的实例，其次取字典序第一个
+	// 固定顺序登记；默认库优先名为 DefaultInstanceName 的实例，其次取字典序第一个
 	defaultIndex := 0
 	for index, instanceName := range instanceNames {
 		poolsMutex.Lock()
 		connectionPools[instanceName] = pools[index]
 		poolsMutex.Unlock()
 
-		if instanceName == "default" {
+		if instanceName == DefaultInstanceName {
 			defaultIndex = index
 		}
 	}
@@ -160,7 +176,7 @@ func warmUpPool(instanceName string, connection *sql.DB, poolSize int) {
 		preCreatedConn := make([]*sql.Conn, remainCount)
 
 		var preCreateGroup sync.WaitGroup
-		for connIndex := 0; connIndex < remainCount; connIndex++ {
+		for connIndex := range remainCount {
 			preCreateGroup.Add(1)
 			go func(index int) {
 				defer preCreateGroup.Done()
@@ -211,9 +227,7 @@ func AllPools() map[string]*sql.DB {
 	poolsMutex.RLock()
 	defer poolsMutex.RUnlock()
 	allPools := make(map[string]*sql.DB, len(connectionPools))
-	for instanceName, pool := range connectionPools {
-		allPools[instanceName] = pool
-	}
+	maps.Copy(allPools, connectionPools)
 	return allPools
 }
 
@@ -227,12 +241,8 @@ type PoolHealthInfo struct {
 	MaxOpenConns int    `json:"maxOpenConns"` // 连接池上限
 }
 
-// DefaultInstanceName 默认实例名：config.ini 里固定叫 default，
-// 它的连接池统计由 Stats() 单独输出（系统状态里的 dbOpen 等），PoolHealth 不再重复列出。
-const DefaultInstanceName = "default"
-
 // PoolHealth 检查所有活跃连接池，返回各实例健康状态与整体是否健康。
-// 默认实例 default 不出现在返回的 map 中（避免与其单独输出的统计重复），
+// 默认实例（DefaultInstanceName 指向的实例）不出现在返回的 map 中（避免与其单独输出的统计重复），
 // 但仍会 ping，因此它的健康状况照常计入 allHealthy。
 func PoolHealth() (map[string]*PoolHealthInfo, bool) {
 	activePools := AllPools()
@@ -254,7 +264,7 @@ func PoolHealth() (map[string]*PoolHealthInfo, bool) {
 			statusInfo.InUse = poolStats.InUse
 			statusInfo.MaxOpenConns = poolStats.MaxOpenConnections
 		}
-		// default 已由 Stats() 单独输出统计，这里只跳过"输出"，不影响上面的健康判定
+		// 默认实例已由 Stats() 单独输出统计，这里只跳过"输出"，不影响上面的健康判定
 		if instanceName == DefaultInstanceName {
 			continue
 		}

@@ -19,7 +19,9 @@ package mysql
 //	})
 
 import (
+	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -61,9 +63,16 @@ func SetStrict(enable bool) {
 }
 
 // fatalIfStrict 严格模式下把库内调用错误按严重错误输出并退出进程；非严格模式什么都不做，由调用方返回 error。
+// 输出直写 fd 2（宿主原始标准错误），不走 os.Stderr/log：宿主可能把 os.Stderr 接管成管道做日志落盘，
+// 而 os.Exit 会跳过宿主在进程退出前 flush 管道，导致这条致命错误在控制台和日志里都看不到。
 func fatalIfStrict(err error) {
 	if strictMode.Load() {
-		log.Fatalf("[MYSQL] 严重错误（严格模式）: %s", err.Error())
+		message := fmt.Sprintf("\x1b[31m[MYSQL] 严重错误（严格模式）: %s\x1b[0m\n", err.Error())
+		if rawStderr := os.NewFile(uintptr(2), "stderr"); rawStderr != nil {
+			_, _ = rawStderr.WriteString(message)
+			_ = rawStderr.Close()
+		}
+		os.Exit(1)
 	}
 }
 

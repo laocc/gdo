@@ -120,7 +120,9 @@ func TrimFieldOperator(rawKey string) string {
 func buildWhereCondition(rawKey string, rawValue any) (string, []any, error) {
 	columnPart, operator := splitFieldKey(rawKey, whereOperators)
 	if columnPart == "" {
-		return "", nil, fmt.Errorf("where 条件字段名不合法: %q", rawKey)
+		parseErr := fmt.Errorf("where 条件字段名不合法: %q", rawKey)
+		fatalIfStrict(parseErr)
+		return "", nil, parseErr
 	}
 
 	// 逗号与加号是仅有的两个多列分隔符（两者等价）
@@ -132,14 +134,18 @@ func buildWhereCondition(rawKey string, rawValue any) (string, []any, error) {
 	}
 
 	if operator != "~" && operator != "!~" && operator != "$" && operator != "!$" {
-		return "", nil, fmt.Errorf("where 多列（逗号/加号分隔）只支持 like 与全文检索后缀 ~ !~ $ !$，当前后缀 %q: %q", operator, rawKey)
+		parseErr := fmt.Errorf("where 多列（逗号/加号分隔）只支持 like 与全文检索后缀 ~ !~ $ !$，当前后缀 %q: %q", operator, rawKey)
+		fatalIfStrict(parseErr)
+		return "", nil, parseErr
 	}
 
 	columnList := make([]string, 0, len(columnNames))
 	for _, oneColumn := range columnNames {
 		columnName := strings.TrimSpace(oneColumn)
 		if !columnNamePattern.MatchString(columnName) {
-			return "", nil, fmt.Errorf("where 条件字段名不合法: %q", rawKey)
+			parseErr := fmt.Errorf("where 条件字段名不合法: %q", rawKey)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		columnList = append(columnList, columnName)
 	}
@@ -147,7 +153,9 @@ func buildWhereCondition(rawKey string, rawValue any) (string, []any, error) {
 	if operator == "~" || operator == "!~" {
 		likeText, likeErr := toTextValue(rawValue)
 		if likeErr != nil {
-			return "", nil, fmt.Errorf("where like(%s) 值不合法: %v", rawKey, likeErr)
+			parseErr := fmt.Errorf("where like(%s) 值不合法: %v", rawKey, likeErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		likeKeyword := "LIKE"
 		if operator == "!~" {
@@ -168,7 +176,9 @@ func buildFullTextCondition(columnList []string, operator string, rawValue any, 
 	if scoreValues, isSlice := rawValue.([]any); isSlice && len(scoreValues) == 2 {
 		scoreValue, scoreErr := toNumber(scoreValues[1])
 		if scoreErr != nil {
-			return "", nil, fmt.Errorf("where 全文检索(%s) 匹配度不合法: %v", rawKey, scoreErr)
+			parseErr := fmt.Errorf("where 全文检索(%s) 匹配度不合法: %v", rawKey, scoreErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		compare := ">"
 		if operator == "!$" {
@@ -179,7 +189,9 @@ func buildFullTextCondition(columnList []string, operator string, rawValue any, 
 
 	fullText, textErr := toTextValue(rawValue)
 	if textErr != nil {
-		return "", nil, fmt.Errorf("where 全文检索(%s) 值不合法: %v", rawKey, textErr)
+		parseErr := fmt.Errorf("where 全文检索(%s) 值不合法: %v", rawKey, textErr)
+		fatalIfStrict(parseErr)
+		return "", nil, parseErr
 	}
 	if operator == "!$" {
 		return fmt.Sprintf("NOT (%s)", matchText), []any{fullText}, nil
@@ -190,7 +202,9 @@ func buildFullTextCondition(columnList []string, operator string, rawValue any, 
 // buildColumnCondition 生成单列条件：列名必须合法，值按操作符做类型校验。
 func buildColumnCondition(columnName string, operator string, rawValue any, rawKey string) (string, []any, error) {
 	if !columnNamePattern.MatchString(columnName) {
-		return "", nil, fmt.Errorf("where 条件字段名不合法: %q", rawKey)
+		parseErr := fmt.Errorf("where 条件字段名不合法: %q", rawKey)
+		fatalIfStrict(parseErr)
+		return "", nil, parseErr
 	}
 
 	switch operator {
@@ -206,7 +220,9 @@ func buildColumnCondition(columnName string, operator string, rawValue any, rawK
 	case "~", "!~", "LIKE":
 		likeText, likeErr := toTextValue(rawValue)
 		if likeErr != nil {
-			return "", nil, fmt.Errorf("where like(%s) 值不合法: %v", rawKey, likeErr)
+			parseErr := fmt.Errorf("where like(%s) 值不合法: %v", rawKey, likeErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		if operator == "LIKE" {
 			// 词形写法沿用旧行为：值原样传入，不自动补 %（要自动包裹请用 ~）
@@ -224,7 +240,9 @@ func buildColumnCondition(columnName string, operator string, rawValue any, rawK
 	case "&", "&?", "!&":
 		flagValue, flagErr := toUnsignedInt(rawValue)
 		if flagErr != nil {
-			return "", nil, fmt.Errorf("where 位标记(%s) 值不合法: %v", rawKey, flagErr)
+			parseErr := fmt.Errorf("where 位标记(%s) 值不合法: %v", rawKey, flagErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		if flagValue == 0 {
 			// 位标记为 0：与 0 做按位与恒为 0，所以「含」恒不命中、「不含」恒命中；
@@ -250,17 +268,23 @@ func buildColumnCondition(columnName string, operator string, rawValue any, rawK
 	case "*":
 		regexpText, textErr := toTextValue(rawValue)
 		if textErr != nil {
-			return "", nil, fmt.Errorf("where 正则(%s) 值不合法: %v", rawKey, textErr)
+			parseErr := fmt.Errorf("where 正则(%s) 值不合法: %v", rawKey, textErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		return fmt.Sprintf("%s REGEXP ?", columnName), []any{regexpText}, nil
 
 	case "#", "!#":
 		rangeValues, rangeErr := toSliceValues(rawValue)
 		if rangeErr != nil {
-			return "", nil, fmt.Errorf("where between(%s) 值不合法: %v", rawKey, rangeErr)
+			parseErr := fmt.Errorf("where between(%s) 值不合法: %v", rawKey, rangeErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		if len(rangeValues) != 2 {
-			return "", nil, fmt.Errorf("where between(%s) 需要 2 个值（起止），实际 %d 个", rawKey, len(rangeValues))
+			parseErr := fmt.Errorf("where between(%s) 需要 2 个值（起止），实际 %d 个", rawKey, len(rangeValues))
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		betweenKeyword := "BETWEEN"
 		if operator == "!#" {
@@ -271,7 +295,9 @@ func buildColumnCondition(columnName string, operator string, rawValue any, rawK
 	case "@", "!@":
 		inValues, inErr := toSliceValues(rawValue)
 		if inErr != nil {
-			return "", nil, fmt.Errorf("where in(%s) 值不合法: %v", rawKey, inErr)
+			parseErr := fmt.Errorf("where in(%s) 值不合法: %v", rawKey, inErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		inKeyword := "IN"
 		if operator == "!@" {
@@ -290,17 +316,25 @@ func buildColumnCondition(columnName string, operator string, rawValue any, rawK
 	case "%", "!%":
 		modValues, modErr := toSliceValues(rawValue)
 		if modErr != nil {
-			return "", nil, fmt.Errorf("where mod(%s) 值不合法: %v", rawKey, modErr)
+			parseErr := fmt.Errorf("where mod(%s) 值不合法: %v", rawKey, modErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		if len(modValues) != 2 {
-			return "", nil, fmt.Errorf("where mod(%s) 需要 2 个值（除数、余数），实际 %d 个", rawKey, len(modValues))
+			parseErr := fmt.Errorf("where mod(%s) 需要 2 个值（除数、余数），实际 %d 个", rawKey, len(modValues))
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		divisor, divisorErr := toUnsignedInt(modValues[0])
 		if divisorErr != nil {
-			return "", nil, fmt.Errorf("where mod(%s) 除数不合法: %v", rawKey, divisorErr)
+			parseErr := fmt.Errorf("where mod(%s) 除数不合法: %v", rawKey, divisorErr)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		if divisor == 0 {
-			return "", nil, fmt.Errorf("where mod(%s) 除数不能为 0", rawKey)
+			parseErr := fmt.Errorf("where mod(%s) 除数不能为 0", rawKey)
+			fatalIfStrict(parseErr)
+			return "", nil, parseErr
 		}
 		compare := "="
 		if operator == "!%" {
@@ -309,7 +343,9 @@ func buildColumnCondition(columnName string, operator string, rawValue any, rawK
 		return fmt.Sprintf("MOD(%s, ?) %s ?", columnName, compare), []any{divisor, modValues[1]}, nil
 	}
 
-	return "", nil, fmt.Errorf("where 条件不支持的操作符后缀 %q: %q", operator, rawKey)
+	parseErr := fmt.Errorf("where 条件不支持的操作符后缀 %q: %q", operator, rawKey)
+	fatalIfStrict(parseErr)
+	return "", nil, parseErr
 }
 
 // wrapLikeValue 给 LIKE 的值补通配符：
@@ -361,7 +397,9 @@ func buildSetClauses(data map[string]any) ([]string, []any, error) {
 		if rawSQL, isRaw := columnValue.(rawSQLValue); isRaw {
 			columnName := TrimFieldOperator(rawField)
 			if !columnNamePattern.MatchString(columnName) {
-				return nil, nil, fmt.Errorf("更新字段名不合法: %q", rawField)
+				parseErr := fmt.Errorf("更新字段名不合法: %q", rawField)
+				fatalIfStrict(parseErr)
+				return nil, nil, parseErr
 			}
 			setClauses = append(setClauses, fmt.Sprintf("%s = %s", columnName, rawSQL.sqlText))
 			continue
@@ -369,7 +407,9 @@ func buildSetClauses(data map[string]any) ([]string, []any, error) {
 
 		columnName, operator := splitFieldKey(rawField, setOperators)
 		if !columnNamePattern.MatchString(columnName) {
-			return nil, nil, fmt.Errorf("更新字段名不合法: %q", rawField)
+			parseErr := fmt.Errorf("更新字段名不合法: %q", rawField)
+			fatalIfStrict(parseErr)
+			return nil, nil, parseErr
 		}
 
 		switch operator {
@@ -380,10 +420,14 @@ func buildSetClauses(data map[string]any) ([]string, []any, error) {
 		case "+", "-", "*", "/":
 			numberValue, numberErr := toNumber(columnValue)
 			if numberErr != nil {
-				return nil, nil, fmt.Errorf("更新字段 %s 的算术运算值不合法: %v", rawField, numberErr)
+				parseErr := fmt.Errorf("更新字段 %s 的算术运算值不合法: %v", rawField, numberErr)
+				fatalIfStrict(parseErr)
+				return nil, nil, parseErr
 			}
 			if operator == "/" && numberValue == 0 {
-				return nil, nil, fmt.Errorf("更新字段 %s 的除法运算值不能为 0", rawField)
+				parseErr := fmt.Errorf("更新字段 %s 的除法运算值不能为 0", rawField)
+				fatalIfStrict(parseErr)
+				return nil, nil, parseErr
 			}
 			setClauses = append(setClauses, fmt.Sprintf("%s = %s %s ?", columnName, columnName, operator))
 			argList = append(argList, columnValue)
@@ -391,7 +435,9 @@ func buildSetClauses(data map[string]any) ([]string, []any, error) {
 		case "|", "^":
 			flagValue, flagErr := toUnsignedInt(columnValue)
 			if flagErr != nil {
-				return nil, nil, fmt.Errorf("更新字段 %s 的位运算值不合法: %v", rawField, flagErr)
+				parseErr := fmt.Errorf("更新字段 %s 的位运算值不合法: %v", rawField, flagErr)
+				fatalIfStrict(parseErr)
+				return nil, nil, parseErr
 			}
 			setClauses = append(setClauses, fmt.Sprintf("%s = %s %s ?", columnName, columnName, operator))
 			argList = append(argList, flagValue)
@@ -400,7 +446,9 @@ func buildSetClauses(data map[string]any) ([]string, []any, error) {
 			// 清位：先把要清的位与出来，再从原值里减掉
 			flagValue, flagErr := toUnsignedInt(columnValue)
 			if flagErr != nil {
-				return nil, nil, fmt.Errorf("更新字段 %s 的清位值不合法: %v", rawField, flagErr)
+				parseErr := fmt.Errorf("更新字段 %s 的清位值不合法: %v", rawField, flagErr)
+				fatalIfStrict(parseErr)
+				return nil, nil, parseErr
 			}
 			setClauses = append(setClauses, fmt.Sprintf("%s = %s - (%s & ?)", columnName, columnName, columnName))
 			argList = append(argList, flagValue)
@@ -408,13 +456,17 @@ func buildSetClauses(data map[string]any) ([]string, []any, error) {
 		case ".":
 			textValue, textErr := toTextValue(columnValue)
 			if textErr != nil {
-				return nil, nil, fmt.Errorf("更新字段 %s 的拼接值不合法: %v", rawField, textErr)
+				parseErr := fmt.Errorf("更新字段 %s 的拼接值不合法: %v", rawField, textErr)
+				fatalIfStrict(parseErr)
+				return nil, nil, parseErr
 			}
 			setClauses = append(setClauses, fmt.Sprintf("%s = CONCAT(%s, ?)", columnName, columnName))
 			argList = append(argList, textValue)
 
 		default:
-			return nil, nil, fmt.Errorf("更新不支持的操作符后缀 %q: %q", operator, rawField)
+			parseErr := fmt.Errorf("更新不支持的操作符后缀 %q: %q", operator, rawField)
+			fatalIfStrict(parseErr)
+			return nil, nil, parseErr
 		}
 	}
 
@@ -427,14 +479,18 @@ func buildInsertField(rawKey string, rawValue any) (string, string, any, bool, e
 	if rawSQL, isRaw := rawValue.(rawSQLValue); isRaw {
 		columnName := TrimFieldOperator(rawKey)
 		if !columnNamePattern.MatchString(columnName) {
-			return "", "", nil, false, fmt.Errorf("插入字段名不合法: %q", rawKey)
+			parseErr := fmt.Errorf("插入字段名不合法: %q", rawKey)
+			fatalIfStrict(parseErr)
+			return "", "", nil, false, parseErr
 		}
 		return columnName, rawSQL.sqlText, nil, false, nil
 	}
 
 	columnName, operator := splitFieldKey(rawKey, insertOperators)
 	if !columnNamePattern.MatchString(columnName) {
-		return "", "", nil, false, fmt.Errorf("插入字段名不合法: %q", rawKey)
+		parseErr := fmt.Errorf("插入字段名不合法: %q", rawKey)
+		fatalIfStrict(parseErr)
+		return "", "", nil, false, parseErr
 	}
 
 	switch operator {
@@ -444,25 +500,33 @@ func buildInsertField(rawKey string, rawValue any) (string, string, any, bool, e
 	case "\\":
 		expression, isText := rawValue.(string)
 		if !isText {
-			return "", "", nil, false, fmt.Errorf("插入字段 %s 的原生表达式必须是字符串", rawKey)
+			parseErr := fmt.Errorf("插入字段 %s 的原生表达式必须是字符串", rawKey)
+			fatalIfStrict(parseErr)
+			return "", "", nil, false, parseErr
 		}
 		return columnName, expression, nil, false, nil
 
 	case "@":
 		if rawValue == nil {
-			return "", "", nil, false, fmt.Errorf("插入字段 %s 的空间位置值不能为空", rawKey)
+			parseErr := fmt.Errorf("插入字段 %s 的空间位置值不能为空", rawKey)
+			fatalIfStrict(parseErr)
+			return "", "", nil, false, parseErr
 		}
 		return columnName, "ST_GeomFromText(?)", rawValue, true, nil
 
 	case "#":
 		compressedValue, compressErr := compressBytes(rawValue)
 		if compressErr != nil {
-			return "", "", nil, false, fmt.Errorf("插入字段 %s 压缩失败: %v", rawKey, compressErr)
+			parseErr := fmt.Errorf("插入字段 %s 压缩失败: %v", rawKey, compressErr)
+			fatalIfStrict(parseErr)
+			return "", "", nil, false, parseErr
 		}
 		return columnName, "?", compressedValue, true, nil
 	}
 
-	return "", "", nil, false, fmt.Errorf("插入不支持的操作符后缀 %q: %q", operator, rawKey)
+	parseErr := fmt.Errorf("插入不支持的操作符后缀 %q: %q", operator, rawKey)
+	fatalIfStrict(parseErr)
+	return "", "", nil, false, parseErr
 }
 
 // compressBytes 把字符串或字节切片按 zlib 压缩（与 PHP gzcompress 同格式），供插入 # 后缀使用。

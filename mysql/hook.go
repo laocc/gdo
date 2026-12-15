@@ -50,6 +50,23 @@ type Hook struct {
 // currentHook 当前生效的钩子集合，用原子指针承载，允许启动阶段与运行阶段并发读写
 var currentHook atomic.Pointer[Hook]
 
+// strictMode 宿主定义的严格模式开关（等价于 PHP 的 defined("_DEBUG")）：
+// 由宿主在启动阶段调用 SetStrict 设置；开启后库内调用参数解析错误按严重错误输出并退出进程，
+// 用于开发期尽早暴露链式调用写错（如 Where 单个原生 SQL 字符串）。
+var strictMode atomic.Bool
+
+// SetStrict 设置严格模式开关；宿主启动时按运行环境调用一次即可，原子读写，运行期并发安全。
+func SetStrict(enable bool) {
+	strictMode.Store(enable)
+}
+
+// fatalIfStrict 严格模式下把库内调用错误按严重错误输出并退出进程；非严格模式什么都不做，由调用方返回 error。
+func fatalIfStrict(err error) {
+	if strictMode.Load() {
+		log.Fatalf("[MYSQL] 严重错误（严格模式）: %s", err.Error())
+	}
+}
+
 // SetHook 设置钩子集合（宿主启动时调用一次即可；传零值 Hook 表示全部退回默认行为）
 func SetHook(hookValue Hook) {
 	currentHook.Store(&hookValue)

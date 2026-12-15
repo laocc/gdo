@@ -208,7 +208,9 @@ func (builder *Builder) WhereOr(groups ...map[string]any) *Builder {
 	groupClauses := make([]string, 0, len(groups))
 	for _, group := range groups {
 		if len(group) == 0 {
-			builder.whereParseErr = fmt.Errorf("WhereOr 的条件组不能为空")
+			parseErr := fmt.Errorf("WhereOr 的条件组不能为空")
+			fatalIfStrict(parseErr)
+			builder.whereParseErr = parseErr
 			return builder
 		}
 		clauses, groupArgs, groupErr := whereGroupClauses(group)
@@ -260,14 +262,18 @@ func whereConditions(args []any) (map[string]any, error) {
 	}
 
 	if len(args)%2 != 0 {
-		return nil, fmt.Errorf("入参Where 必须成对出现（键、值），实际 %d 个；原生 SQL 片段请用 WhereArg", len(args))
+		whereErr := fmt.Errorf("入参Where 必须成对出现（键、值），实际 %d 个；原生 SQL 片段请用 WhereArg", len(args))
+		fatalIfStrict(whereErr)
+		return nil, whereErr
 	}
 
 	conditions := make(map[string]any, len(args)/2)
 	for index := 0; index < len(args); index += 2 {
 		field, isString := args[index].(string)
 		if !isString {
-			return nil, fmt.Errorf("入参Where 的键必须是字符串，实际 %T", args[index])
+			wErr := fmt.Errorf("入参Where 的键必须是字符串，实际 %T", args[index])
+			fatalIfStrict(wErr)
+			return nil, wErr
 		}
 		conditions[field] = args[index+1]
 	}
@@ -742,7 +748,9 @@ func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, 
 		return 0, builder.whereParseErr
 	}
 	if len(builder.where) == 0 {
-		return 0, fmt.Errorf("禁止不带条件更新（%s）：请用 Where / WhereOr 或 Update 的 conditions 指定条件；确实要整表更新请显式写 WhereArg(\"1 = 1\")", builder.table)
+		noWhereErr := fmt.Errorf("禁止不带条件更新（%s）：请用 Where / WhereOr 或 Update 的 conditions 指定条件；确实要整表更新请显式写 WhereArg(\"1 = 1\")", builder.table)
+		fatalIfStrict(noWhereErr)
+		return 0, noWhereErr
 	}
 
 	setClauses, argList, buildErr := buildSetClauses(data)
@@ -801,7 +809,9 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 		return 0, builder.whereParseErr
 	}
 	if len(builder.where) == 0 {
-		return 0, fmt.Errorf("禁止不带条件删除（%s）：请用 Where / WhereOr 或 Delete 的 conditions 指定条件；确实要清空表请显式写 WhereArg(\"1 = 1\")", builder.table)
+		noWhereErr := fmt.Errorf("禁止不带条件删除（%s）：请用 Where / WhereOr 或 Delete 的 conditions 指定条件；确实要清空表请显式写 WhereArg(\"1 = 1\")", builder.table)
+		fatalIfStrict(noWhereErr)
+		return 0, noWhereErr
 	}
 
 	// 删除前先用相同的表名和 where 条件查 1 条：没有符合条件的数据就直接报错，不再执行删除。

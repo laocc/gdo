@@ -16,6 +16,13 @@ import (
 // 键后缀解析出来的列名必须过这一关，避免把不支持的符号拼进 SQL。
 var columnNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)?$`)
 
+// joinAndSplitPattern 按 " and "（大小写不敏感）拆分 JOIN 关联条件，对应 PHP 的 stripos + explode。
+var joinAndSplitPattern = regexp.MustCompile(`(?i)\s+and\s+`)
+
+// joinFilterPattern 匹配 JOIN 关联条件里的「左操作数 运算符 右操作数」，
+// 对应 PHP 的 '/^(.*)([!><=&]{1,2})(.*)/'。
+var joinFilterPattern = regexp.MustCompile(`^(.*)([!><=&]{1,2})(.*)$`)
+
 // setOperators UPDATE 的 SET 子句支持的键后缀（按长度降序，优先匹配多字符）。
 //   - 算术：+ - * /
 //   - 位运算：| 位或（置位）、^ 位异或（翻转位）、! 清位（col - (col & v)）
@@ -107,6 +114,58 @@ func splitFieldKey(rawKey string, operatorTable []string) (string, string) {
 func TrimFieldOperator(rawKey string) string {
 	columnName, _ := splitFieldKey(rawKey, allFieldSuffixes)
 	return columnName
+}
+
+// buildJoinFilter 把 JOIN 的关联条件字符串拆成多个条件并逐个解析，用 AND 连接。
+// 多个条件用 " and "（大小写不敏感）或 "," 分隔；单个条件形如 "左操作数 运算符 右操作数"。
+func buildJoinFilter(filter string) (string, error) {
+	filter = strings.TrimSpace(filter)
+	if filter == "" {
+		return "", fmt.Errorf("JOIN 关联条件不能为空")
+	}
+
+	var rawConditions []string
+	lowerFilter := strings.ToLower(filter)
+	switch {
+	case strings.Contains(lowerFilter, " and "):
+		rawConditions = joinAndSplitPattern.Split(filter, -1)
+	case strings.Contains(filter, ","):
+		rawConditions = strings.Split(filter, ",")
+	default:
+		rawConditions = []string{filter}
+	}
+
+	clauses := make([]string, 0, len(rawConditions))
+	for _, rawCondition := range rawConditions {
+		clause, clauseErr := buildJoinCondition(strings.TrimSpace(rawCondition))
+		if clauseErr != nil {
+			return "", clauseErr
+		}
+		clauses = append(clauses, clause)
+	}
+	return strings.Join(clauses, " AND "), nil
+}
+
+// buildJoinCondition 解析单个 JOIN 关联条件 "左操作数 运算符 右操作数"，返回 SQL 片段。
+// 运算符支持 = != <> > < >= <= 及位运算 & / &=（& 与 &= 转成「左 & 右 > 0」）。
+func buildJoinCondition(condition string) (string, error) {
+	matches := joinFilterPattern.FindStringSubmatch(condition)
+	if len(matches) != 4 {
+		return "", fmt.Errorf("JOIN 关联条件无法解析，应为「左 运算符 右」: %q", condition)
+	}
+
+	left := strings.TrimSpace(matches[1])
+	operator := matches[2]
+	right := strings.TrimSpace(matches[3])
+
+	if left == right {
+		return "", fmt.Errorf("JOIN 关联条件两边不能完全相同，不同表同名字段请写「表名.字段」: %q", condition)
+	}
+
+	if operator == "&" || operator == "&=" {
+		return fmt.Sprintf("%s & %s > 0", left, right), nil
+	}
+	return fmt.Sprintf("%s %s %s", left, operator, right), nil
 }
 
 // buildWhereCondition 按 WHERE 键后缀生成 SQL 片段与参数。

@@ -35,6 +35,9 @@ type Builder struct {
 	where         []string
 	whereArgs     []any
 	whereParseErr error // Where / WhereOr 解析键后缀失败时的错误，在真正执行语句前统一返回
+	joins         []string
+	joinFields    []string
+	joinParseErr  error // Join 解析关联条件失败时的错误，在真正执行语句前统一返回
 	orderBy       string
 	limit         int64
 	offset        int64
@@ -324,6 +327,64 @@ func (builder *Builder) GroupBy(groupBy string) *Builder {
 	return builder
 }
 
+// Join 添加联表查询，可多次调用链式追加。
+// table 为联查的表名；filter 为关联条件，多个条件用 " and " 或 "," 分隔。
+// 后两个参数可省略：selectField 为联表要查出的字段，空或 "*" 时展开成 table.*（查出联表全部字段）；
+// method 为联表方式，空时默认 left，可选 left / right / inner / outer / full / using。
+//
+// 用法：
+//
+//	builder.Join("tabUser", "tabOrder.userID = tabUser.userID")                                   // 默认 left，查 tabUser.*
+//	builder.Join("tabGoods", "tabOrder.goodsID = tabGoods.goodsID", "goodsName, goodsPrice")      // 指定联表字段
+//	builder.Join("tabGoods", "tabOrder.goodsID = tabGoods.goodsID", "", "inner")                  // 指定联表方式
+func (builder *Builder) Join(table, filter string, options ...string) *Builder {
+	selectField := ""
+	method := ""
+	if len(options) > 0 {
+		selectField = options[0]
+	}
+	if len(options) > 1 {
+		method = options[1]
+	}
+
+	method = strings.ToUpper(strings.TrimSpace(method))
+	if method == "" {
+		method = "LEFT"
+	}
+
+	switch method {
+	case "LEFT", "RIGHT", "INNER", "OUTER", "FULL", "USING":
+	default:
+		parseErr := fmt.Errorf("JOIN 模式不存在：%s", method)
+		fatalIfStrict(parseErr)
+		builder.joinParseErr = parseErr
+		return builder
+	}
+
+	table = strings.TrimSpace(table)
+
+	if method == "USING" {
+		// USING 关联同名字段，filter 是字段名（可逗号分隔），不做「左 运算符 右」解析
+		builder.joins = append(builder.joins, fmt.Sprintf("JOIN %s USING (%s)", table, strings.TrimSpace(filter)))
+	} else {
+		filterClause, filterErr := buildJoinFilter(filter)
+		if filterErr != nil {
+			fatalIfStrict(filterErr)
+			builder.joinParseErr = filterErr
+			return builder
+		}
+		builder.joins = append(builder.joins, fmt.Sprintf("%s JOIN %s ON (%s)", method, table, filterClause))
+	}
+
+	selectField = strings.TrimSpace(selectField)
+	if selectField == "" || selectField == "*" {
+		selectField = table + ".*"
+	}
+	builder.joinFields = append(builder.joinFields, selectField)
+
+	return builder
+}
+
 // Having 添加 HAVING 条件
 func (builder *Builder) Having(query string, args ...any) *Builder {
 	builder.having = query
@@ -434,9 +495,12 @@ func (builder *Builder) bitSplit(value uint64) []uint64 {
 
 // buildQuery 构建完整的 SQL 查询语句和参数
 func (builder *Builder) buildQuery() (string, []any, error) {
-	// WHERE 键后缀解析失败时不继续拼 SQL，把错误原样交给调用方
+	// WHERE 键后缀 / JOIN 条件解析失败时不继续拼 SQL，把错误原样交给调用方
 	if builder.whereParseErr != nil {
 		return "", nil, builder.whereParseErr
+	}
+	if builder.joinParseErr != nil {
+		return "", nil, builder.joinParseErr
 	}
 
 	// SELECT 字段
@@ -463,12 +527,27 @@ func (builder *Builder) buildQuery() (string, []any, error) {
 		fieldStr = strings.Join(selectedColumns, ", ")
 	}
 
+	// JOIN 表字段并入 SELECT：主表未显式选字段时补 table.*，避免只查出 join 表字段
+	if len(builder.joinFields) > 0 {
+		joinFieldStr := strings.Join(builder.joinFields, ", ")
+		if len(builder.fields) == 0 && len(builder.skipFields) == 0 {
+			fieldStr = builder.table + ".*, " + joinFieldStr
+		} else {
+			fieldStr = fieldStr + ", " + joinFieldStr
+		}
+	}
+
 	// DISTINCT 消除重复行
 	if builder.distinct {
 		fieldStr = "DISTINCT " + fieldStr
 	}
 
 	query := fmt.Sprintf("%s %s %s %s", "SELECT", fieldStr, "FROM", builder.table)
+
+	// JOIN
+	if len(builder.joins) > 0 {
+		query += " " + strings.Join(builder.joins, " ")
+	}
 
 	// WHERE
 	if len(builder.where) > 0 {
@@ -522,6 +601,8 @@ func (builder *Builder) Paging(page int64, pageSize ...int64) ([]map[string]any,
 		where:         builder.where,
 		whereArgs:     builder.whereArgs,
 		whereParseErr: builder.whereParseErr,
+		joins:         builder.joins,
+		joinParseErr:  builder.joinParseErr,
 		groupBy:       builder.groupBy,
 		having:        builder.having,
 		havingArgs:    builder.havingArgs,
@@ -855,6 +936,7 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 // Value 返回单个字段的值
 func (builder *Builder) Value(field string) (any, error) {
 	builder.fields = []string{field}
+	builder.joinFields = nil // 取单列时忽略联表字段，只保留联表条件
 	row, err := builder.Get()
 	if err != nil {
 		return nil, err
@@ -868,6 +950,7 @@ func (builder *Builder) Value(field string) (any, error) {
 // Count 返回 COUNT 结果
 func (builder *Builder) Count() (uint64, error) {
 	builder.fields = []string{"COUNT(*) AS total"}
+	builder.joinFields = nil // COUNT 只留联表条件做过滤，不要联表字段，避免拼出 "COUNT(*), table.*"
 	row, err := builder.Get()
 	if err != nil {
 		return 0, err
@@ -892,6 +975,7 @@ func (builder *Builder) Count() (uint64, error) {
 // Pluck 返回某一列的所有值
 func (builder *Builder) Pluck(field string) ([]any, error) {
 	builder.fields = []string{field}
+	builder.joinFields = nil // 取单列时忽略联表字段，只保留联表条件
 	results, err := builder.All()
 	if err != nil {
 		return nil, err

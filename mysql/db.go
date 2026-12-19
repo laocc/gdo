@@ -280,7 +280,12 @@ func PoolHealth() (map[string]*PoolHealthInfo, bool) {
 func Query(query string, args ...any) (*sql.Rows, error) {
 	queryBegin := time.Now()
 	rows, queryErr := DB.Query(query, args...)
-	recordSQL(time.Since(queryBegin), query, args...)
+	recordSQLHook(SqlInfo{
+		Time:  time.Since(queryBegin),
+		Query: query,
+		Args:  args,
+		Error: queryErr,
+	})
 	return rows, queryErr
 }
 
@@ -288,7 +293,12 @@ func Query(query string, args ...any) (*sql.Rows, error) {
 func QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	queryBegin := time.Now()
 	rows, queryErr := DB.QueryContext(ctx, query, args...)
-	recordSQL(time.Since(queryBegin), query, args...)
+	recordSQLHook(SqlInfo{
+		Time:  time.Since(queryBegin),
+		Query: query,
+		Args:  args,
+		Error: queryErr,
+	})
 	return rows, queryErr
 }
 
@@ -299,13 +309,19 @@ func QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, er
 //
 // QueryRow 真正执行发生在调用方 Scan 时，这里只能记录语句、无法计耗时。
 func QueryRow(query string, args ...any) *sql.Row {
-	recordSQL(0, query, args...)
+	recordSQLHook(SqlInfo{
+		Query: query,
+		Args:  args,
+	})
 	return DB.QueryRow(query, args...)
 }
 
 // QueryRowContext 带 context 的 QueryRow。
 func QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	recordSQL(0, query, args...)
+	recordSQLHook(SqlInfo{
+		Query: query,
+		Args:  args,
+	})
 	return DB.QueryRowContext(ctx, query, args...)
 }
 
@@ -314,7 +330,13 @@ func QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 func Exec(query string, args ...any) (sql.Result, error) {
 	execBegin := time.Now()
 	result, execErr := DB.Exec(query, args...)
-	recordSQL(time.Since(execBegin), query, args...)
+	recordSQLHook(
+		SqlInfo{
+			Time:  time.Since(execBegin),
+			Query: query,
+			Args:  args,
+			Error: execErr,
+		})
 	return result, execErr
 }
 
@@ -322,7 +344,12 @@ func Exec(query string, args ...any) (sql.Result, error) {
 func ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	execBegin := time.Now()
 	result, execErr := DB.ExecContext(ctx, query, args...)
-	recordSQL(time.Since(execBegin), query, args...)
+	recordSQLHook(SqlInfo{
+		Time:  time.Since(execBegin),
+		Query: query,
+		Args:  args,
+		Error: execErr,
+	})
 	return result, execErr
 }
 

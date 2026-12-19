@@ -386,8 +386,8 @@ for fieldKey, fieldValue := range params {
 }
 ```
 
-所有经构建器执行的语句（Builder 的增删改查、包级 `Query`/`Exec`、表结构探测）都会回调 `Hook.SQL`：
-回调参数是「调用位置 + 语句 + 耗时 + 参数」，宿主拿它自己写日志、做统计或慢查询监控，**本库不做任何 SQL 存储**。
+所有经构建器执行的语句（Builder 的增删改查、包级 `Query`/`Exec`、表结构探测）都会回调 `Hook.SqlHook`：
+回调参数是 `SqlInfo`（`Query`/`Time`/`Args`/`Error`/`Site`，其中 `Site` 为调用位置），宿主拿它自己写日志、做统计或慢查询监控，**本库不做任何 SQL 存储**。
 `Skip`/`GetPool` 这类拿裸连接执行的语句不经过构建器，自然也不会回调。
 
 ---

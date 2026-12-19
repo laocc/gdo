@@ -655,7 +655,12 @@ func (builder *Builder) All(conditions ...any) ([]map[string]any, error) {
 	}
 	queryBegin := time.Now()
 	rows, err := builder.query(query, queryArgs...)
-	recordSQL(time.Since(queryBegin), query, queryArgs...)
+	recordSQLHook(SqlInfo{
+		Time:  time.Since(queryBegin),
+		Query: query,
+		Args:  queryArgs,
+		Error: err,
+	})
 	if err != nil {
 		logError(fmt.Sprintf("Mysql执行 Query(%s)报错", query), err)
 		return nil, fmt.Errorf("MYSQL查询失败: %w", err)
@@ -743,7 +748,12 @@ func (builder *Builder) InsertBatch(rows []map[string]any) (uint64, error) {
 
 	execBegin := time.Now()
 	result, execErr := builder.exec(query, argList...)
-	recordSQL(time.Since(execBegin), query, argList...)
+	recordSQLHook(SqlInfo{
+		Time:  time.Since(execBegin),
+		Query: query,
+		Args:  argList,
+		Error: execErr,
+	})
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 InsertBatch(%s)报错", query), execErr)
 		return 0, fmt.Errorf("批量插入失败: %w", execErr)
@@ -796,7 +806,12 @@ func (builder *Builder) Insert(data map[string]any) (uint64, error) {
 
 	execBegin := time.Now()
 	result, execErr := builder.exec(query, argList...)
-	recordSQL(time.Since(execBegin), query, argList...)
+	recordSQLHook(SqlInfo{
+		Time:  time.Since(execBegin),
+		Query: query,
+		Args:  argList,
+		Error: execErr,
+	})
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Insert(%s)报错", query), execErr)
 		return 0, fmt.Errorf("插入失败: %w", execErr)
@@ -848,7 +863,12 @@ func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, 
 
 	execBegin := time.Now()
 	result, execErr := builder.exec(query, argList...)
-	recordSQL(time.Since(execBegin), query, argList...)
+	recordSQLHook(SqlInfo{
+		Time:  time.Since(execBegin),
+		Query: query,
+		Args:  argList,
+		Error: execErr,
+	})
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Update(%s)报错", query), execErr)
 		return 0, fmt.Errorf("更新失败: %w", execErr)
@@ -868,7 +888,12 @@ func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, 
 		var hasRecord bool
 		verifyBegin := time.Now()
 		queryErr := builder.queryRow(verifyQuery, builder.whereArgs...).Scan(&hasRecord)
-		recordSQL(time.Since(verifyBegin), verifyQuery, builder.whereArgs...)
+		recordSQLHook(SqlInfo{
+			Time:  time.Since(verifyBegin),
+			Query: verifyQuery,
+			Args:  builder.whereArgs,
+			Error: queryErr,
+		})
 		if errors.Is(queryErr, sql.ErrNoRows) {
 			return 0, fmt.Errorf("未更新：没有符合条件（%s）的记录", strings.Join(builder.where, " AND "))
 		}
@@ -902,7 +927,12 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 		var hasRecord bool
 		verifyBegin := time.Now()
 		verifyErr := builder.queryRow(verifyQuery, builder.whereArgs...).Scan(&hasRecord)
-		recordSQL(time.Since(verifyBegin), verifyQuery, builder.whereArgs...)
+		recordSQLHook(SqlInfo{
+			Time:  time.Since(verifyBegin),
+			Query: verifyQuery,
+			Args:  builder.whereArgs,
+			Error: verifyErr,
+		})
 		if errors.Is(verifyErr, sql.ErrNoRows) {
 			return 0, fmt.Errorf("删除失败：没有符合条件的记录")
 		}
@@ -919,7 +949,12 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 
 	execBegin := time.Now()
 	result, execErr := builder.exec(query, builder.whereArgs...)
-	recordSQL(time.Since(execBegin), query, builder.whereArgs...)
+	recordSQLHook(SqlInfo{
+		Time:  time.Since(execBegin),
+		Query: query,
+		Args:  builder.whereArgs,
+		Error: execErr,
+	})
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Delete(%s)报错", query), execErr)
 		return 0, fmt.Errorf("删除失败: %w", execErr)

@@ -4,7 +4,7 @@ package mysql
 //
 // 本库不依赖任何日志框架、调度框架与项目代码，对外只有两个可注入点：
 //   - CallSite：裁剪调用位置的展示形态（库采集到的是磁盘上的原始路径）
-//   - SQL：每条 SQL 执行后回调（语句 + 耗时 + 调用位置）
+//   - SqlHook：每条 SQL 执行后回调（语句 + 耗时 + 调用位置）
 //
 // 其余行为都在库内固定，不需要宿主接管：
 //   - 错误日志：标准库 log（严重错误直接打到控制台）
@@ -15,7 +15,7 @@ package mysql
 //
 //	mysql.SetHook(mysql.Hook{
 //		CallSite: func(raw mysql.CallSite) mysql.CallSite { return trimSite(raw) },
-//		SQL:      func(site mysql.CallSite, query string, cost time.Duration, args ...any) { mylog.SQL(site, query, cost, args) },
+//		SqlHook:  func(info mysql.SqlInfo) { mylog.SQL(info) },
 //	})
 
 import (
@@ -37,6 +37,14 @@ type CallSite struct {
 	Function string
 }
 
+type SqlInfo struct {
+	Query string
+	Time  time.Duration //为本次执行耗时（拿不到耗时的出口传 0）
+	Args  []any
+	Error error
+	Site  CallSite
+}
+
 // Hook 宿主注入的钩子；两个字段都可以为 nil，nil 表示不做任何事情。
 type Hook struct {
 	// CallSite 裁剪调用位置：库采集到的 File 是磁盘上的原始路径，
@@ -44,9 +52,7 @@ type Hook struct {
 	// 裁剪结果对 SQL 回调与错误日志都生效，为 nil 时原样使用。
 	CallSite func(raw CallSite) CallSite
 
-	// SQL 每执行一条 SQL 回调一次（查询、写入、表结构探测都算）。
-	// cost 为本次执行耗时（拿不到耗时的出口传 0）；为 nil 时既不出日志也不做栈回溯。
-	SQL func(site CallSite, query string, cost time.Duration, args ...any)
+	SqlHook func(info SqlInfo)
 }
 
 // currentHook 当前生效的钩子集合，用原子指针承载，允许启动阶段与运行阶段并发读写
@@ -89,21 +95,19 @@ func hook() Hook {
 	return Hook{}
 }
 
-// recordSQL 库内所有 SQL 出口的统一回调（Builder 的增删改查、包级 Query/Exec、表结构探测都走它）：
-// 采集调用位置后交给 Hook.SQL，宿主一次就能拿到「执行了什么 SQL、耗了多久、由哪行业务代码发起」。
-// 未注入 SQL 钩子时零开销返回，连栈回溯都不做。
-func recordSQL(cost time.Duration, query string, args ...any) {
-	sqlHook := hook().SQL
+func recordSQLHook(info SqlInfo) {
+	sqlHook := hook().SqlHook
 	if sqlHook == nil {
 		return
 	}
 
-	// skip=1：跳过 recordSQL 自身，取「第一个不在本库内的帧」，即真正发起这次 SQL 的业务位置
-	site := callSite(1)
-	if site.File == "" {
+	// skip=1：跳过 recordSQLHook 自身，取「第一个不在本库内的帧」，即真正发起这次 SQL 的业务位置
+	info.Site = callSite(1)
+	if info.Site.File == "" {
 		return
 	}
-	sqlHook(site, query, cost, args...)
+
+	sqlHook(info)
 }
 
 // logError 库内统一的错误日志出口：写标准库 log（严重错误直接打到控制台），不依赖宿主的日志框架。

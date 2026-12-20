@@ -19,6 +19,7 @@ package mysql
 //	})
 
 import (
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
@@ -38,11 +39,12 @@ type CallSite struct {
 }
 
 type SqlInfo struct {
-	Query string
-	Time  time.Duration //为本次执行耗时（拿不到耗时的出口传 0）
-	Args  []any
-	Error error
-	Site  CallSite
+	Query  string
+	Time   time.Duration //为本次执行耗时（拿不到耗时的出口传 0）
+	Args   []any
+	Error  error
+	Result sql.Result
+	Site   *CallSite
 }
 
 // Hook 宿主注入的钩子；两个字段都可以为 nil，nil 表示不做任何事情。
@@ -102,7 +104,8 @@ func recordSQLHook(info SqlInfo) {
 	}
 
 	// skip=1：跳过 recordSQLHook 自身，取「第一个不在本库内的帧」，即真正发起这次 SQL 的业务位置
-	info.Site = callSite(1)
+	site := callSite(1)
+	info.Site = &site
 	if info.Site.File == "" {
 		return
 	}

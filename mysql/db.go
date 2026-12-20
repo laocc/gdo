@@ -309,20 +309,22 @@ func QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, er
 //
 // QueryRow 真正执行发生在调用方 Scan 时，这里只能记录语句、无法计耗时。
 func QueryRow(query string, args ...any) *sql.Row {
+	row := DB.QueryRow(query, args...)
 	recordSQLHook(SqlInfo{
 		Query: query,
 		Args:  args,
 	})
-	return DB.QueryRow(query, args...)
+	return row
 }
 
 // QueryRowContext 带 context 的 QueryRow。
 func QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	row := DB.QueryRowContext(ctx, query, args...)
 	recordSQLHook(SqlInfo{
 		Query: query,
 		Args:  args,
 	})
-	return DB.QueryRowContext(ctx, query, args...)
+	return row
 }
 
 // Exec 执行 INSERT / UPDATE / DELETE，返回影响行数和 lastInsertId。
@@ -330,13 +332,13 @@ func QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 func Exec(query string, args ...any) (sql.Result, error) {
 	execBegin := time.Now()
 	result, execErr := DB.Exec(query, args...)
-	recordSQLHook(
-		SqlInfo{
-			Time:  time.Since(execBegin),
-			Query: query,
-			Args:  args,
-			Error: execErr,
-		})
+	recordSQLHook(SqlInfo{
+		Time:   time.Since(execBegin),
+		Query:  query,
+		Args:   args,
+		Result: result,
+		Error:  execErr,
+	})
 	return result, execErr
 }
 
@@ -345,10 +347,11 @@ func ExecContext(ctx context.Context, query string, args ...any) (sql.Result, er
 	execBegin := time.Now()
 	result, execErr := DB.ExecContext(ctx, query, args...)
 	recordSQLHook(SqlInfo{
-		Time:  time.Since(execBegin),
-		Query: query,
-		Args:  args,
-		Error: execErr,
+		Time:   time.Since(execBegin),
+		Query:  query,
+		Args:   args,
+		Result: result,
+		Error:  execErr,
 	})
 	return result, execErr
 }

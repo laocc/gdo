@@ -749,10 +749,11 @@ func (builder *Builder) InsertBatch(rows []map[string]any) (uint64, error) {
 	execBegin := time.Now()
 	result, execErr := builder.exec(query, argList...)
 	recordSQLHook(SqlInfo{
-		Time:  time.Since(execBegin),
-		Query: query,
-		Args:  argList,
-		Error: execErr,
+		Time:   time.Since(execBegin),
+		Query:  query,
+		Args:   argList,
+		Result: result,
+		Error:  execErr,
 	})
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 InsertBatch(%s)报错", query), execErr)
@@ -807,10 +808,11 @@ func (builder *Builder) Insert(data map[string]any) (uint64, error) {
 	execBegin := time.Now()
 	result, execErr := builder.exec(query, argList...)
 	recordSQLHook(SqlInfo{
-		Time:  time.Since(execBegin),
-		Query: query,
-		Args:  argList,
-		Error: execErr,
+		Time:   time.Since(execBegin),
+		Query:  query,
+		Args:   argList,
+		Result: result,
+		Error:  execErr,
 	})
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Insert(%s)报错", query), execErr)
@@ -864,10 +866,11 @@ func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, 
 	execBegin := time.Now()
 	result, execErr := builder.exec(query, argList...)
 	recordSQLHook(SqlInfo{
-		Time:  time.Since(execBegin),
-		Query: query,
-		Args:  argList,
-		Error: execErr,
+		Time:   time.Since(execBegin),
+		Query:  query,
+		Args:   argList,
+		Result: result,
+		Error:  execErr,
 	})
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Update(%s)报错", query), execErr)
@@ -950,10 +953,11 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 	execBegin := time.Now()
 	result, execErr := builder.exec(query, builder.whereArgs...)
 	recordSQLHook(SqlInfo{
-		Time:  time.Since(execBegin),
-		Query: query,
-		Args:  builder.whereArgs,
-		Error: execErr,
+		Time:   time.Since(execBegin),
+		Query:  query,
+		Args:   builder.whereArgs,
+		Result: result,
+		Error:  execErr,
 	})
 	if execErr != nil {
 		logError(fmt.Sprintf("Mysql执行 Delete(%s)报错", query), execErr)

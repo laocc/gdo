@@ -408,6 +408,11 @@ func (builder *Builder) DecodePoint(fieldNames ...string) *Builder {
 	return builder
 }
 
+func (builder *Builder) ForceRows() *Builder {
+	builder.forceRows = true
+	return builder
+}
+
 // decodeResults 对查询结果中的指定字段执行解码
 func (builder *Builder) decodeResults(results []map[string]any) {
 	if len(builder.decodeFields) == 0 {
@@ -826,10 +831,6 @@ func (builder *Builder) Insert(data map[string]any) (uint64, error) {
 		//return 0, builder.rollbackOnErr(fmt.Errorf("获取自增ID失败 [%s]: %w", query, insertErr))
 	}
 	return uint64(lastInsertID), nil
-}
-
-func (builder *Builder) ForceRows() {
-	builder.forceRows = true
 }
 
 // Update 更新数据，返回影响行数。

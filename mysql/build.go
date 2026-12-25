@@ -46,6 +46,7 @@ type Builder struct {
 	havingArgs    []any
 	decodeFields  []string
 	decodePoint   []string
+	forceRows     bool
 }
 
 // PagingData 分页查询结果
@@ -827,6 +828,10 @@ func (builder *Builder) Insert(data map[string]any) (uint64, error) {
 	return uint64(lastInsertID), nil
 }
 
+func (builder *Builder) ForceRows() {
+	builder.forceRows = true
+}
+
 // Update 更新数据，返回影响行数。
 // data 的键可带操作符后缀（见 setOperators），生成字段自运算：
 //
@@ -884,7 +889,7 @@ func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, 
 	}
 
 	// 事务里不做存在性探测：查询不允许走事务，需要判断记录是否存在请在 mysql.Begin() 之前查好
-	if affectedRows == 0 && len(builder.where) > 0 && builder.trx == nil {
+	if affectedRows == 0 && len(builder.where) > 0 && builder.trx == nil && builder.forceRows {
 		// affectedRows 为 0 可能是"没有符合条件的记录"，也可能是"记录存在但值未变化"。
 		// 用相同的表名和 where 条件查 1 条即可：只要有 1 条或以上都算有符合条件的记录。
 		verifyQuery := fmt.Sprintf("SELECT 1 FROM %s WHERE %s LIMIT 1", builder.table, strings.Join(builder.where, " AND "))
@@ -925,7 +930,7 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 
 	// 删除前先用相同的表名和 where 条件查 1 条：没有符合条件的数据就直接报错，不再执行删除。
 	// 事务里不做存在性探测：查询不允许走事务，需要判断记录是否存在请在 mysql.Begin() 之前查好
-	if len(builder.where) > 0 && builder.trx == nil {
+	if len(builder.where) > 0 && builder.trx == nil && builder.forceRows {
 		verifyQuery := fmt.Sprintf("SELECT 1 FROM %s WHERE %s LIMIT 1", builder.table, strings.Join(builder.where, " AND "))
 		var hasRecord bool
 		verifyBegin := time.Now()
@@ -941,7 +946,6 @@ func (builder *Builder) Delete(conditions ...any) (int64, error) {
 		}
 		if verifyErr != nil {
 			return 0, fmt.Errorf("删除前校验记录是否存在失败: %w", verifyErr)
-			//return 0, fmt.Errorf("删除前校验记录是否存在失败 [%s]: %w", verifyQuery, verifyErr)
 		}
 	}
 

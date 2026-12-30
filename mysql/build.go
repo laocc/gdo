@@ -19,12 +19,8 @@ var pointTextPattern = regexp.MustCompile(`(?i)POINT\(\s*(-?[\d.]+)\s+(-?[\d.]+)
 // tableColumnsCache 表结构列名缓存，key 为表名；避免每次查询都访问 information_schema
 var tableColumnsCache sync.Map
 
-// errSelectInTrans 事务里执行查询时的错误：事务只用于写，SELECT 一律走连接池（mysql.Table）。
-var errSelectInTrans = errors.New("事务里不允许执行查询（SELECT），查询请用 mysql.Table(...) 走连接池")
-
 // Builder 查询构建器，支持链式调用。
 // trx 非空时（由 DbTrans.Table 创建）所有语句都跑在该事务上，为空时走连接池 DB；
-// 事务里只允许写，查询会被 errSelectInTrans 拦下。
 type Builder struct {
 	db            *sql.DB
 	trx           *sql.Tx
@@ -47,6 +43,7 @@ type Builder struct {
 	decodeFields  []string
 	decodePoint   []string
 	forceRows     bool
+	forUpdate     bool
 }
 
 // PagingData 分页查询结果
@@ -125,19 +122,19 @@ func (builder *Builder) rollbackOnErr(returnErr error) error {
 	return returnErr
 }
 
-// query 执行查询语句：查询只走连接池，事务里调用直接返回错误
+// query 执行查询语句：查询只走连接池
 func (builder *Builder) query(query string, args ...any) (*sql.Rows, error) {
 	if builder.trx != nil {
-		return nil, errSelectInTrans
+		return builder.trx.Query(query, args...)
 	}
 	return builder.db.Query(query, args...)
 }
 
-// queryRow 查询单行：查询只走连接池，事务里调用属于编码错误，直接 panic
+// queryRow 查询单行：查询只走连接池
 // （*sql.Row 带不了错误；正常也走不到这里——事务路径下的存在性探测已跳过）
 func (builder *Builder) queryRow(query string, args ...any) *sql.Row {
 	if builder.trx != nil {
-		panic(errSelectInTrans)
+		return builder.trx.QueryRow(query, args...)
 	}
 	return builder.db.QueryRow(query, args...)
 }
@@ -228,60 +225,6 @@ func (builder *Builder) WhereOr(groups ...map[string]any) *Builder {
 
 	builder.where = append(builder.where, "("+strings.Join(groupClauses, " OR ")+")")
 	return builder
-}
-
-// whereGroupClauses 把一组键值对条件转成「子句列表 + 参数」，组内按 AND 连接，参数顺序与占位符一致。
-func whereGroupClauses(group map[string]any) ([]string, []any, error) {
-	clauses := make([]string, 0, len(group))
-	groupArgs := make([]any, 0, len(group))
-	for rawKey, rawValue := range group {
-		clause, conditionArgs, conditionErr := buildWhereCondition(rawKey, rawValue)
-		if conditionErr != nil {
-			return nil, nil, conditionErr
-		}
-		clauses = append(clauses, clause)
-		groupArgs = append(groupArgs, conditionArgs...)
-	}
-	return clauses, groupArgs, nil
-}
-
-// whereConditions 把 Where 的入参归一成条件 map：
-//   - 只传一个 map[string]any（mysql.M 的返回值，或 All / Update / Delete 转发的条件 map）时直接用它；
-//   - 否则按「键、值」成对解析。
-//
-// 参数不合法时返回错误而绝不静默当「没有条件」：条件一旦丢掉，查询会捞全表，
-// 更新 / 删除会落到整张表上。
-func whereConditions(args []any) (map[string]any, error) {
-	switch len(args) {
-	case 0:
-		return nil, nil
-	case 1:
-		if args[0] == nil {
-			// 显式传 nil 等同没有条件（All(nil) / Delete(nil) 这类写法）
-			return nil, nil
-		}
-		if conditions, isMap := args[0].(map[string]any); isMap {
-			return conditions, nil
-		}
-	}
-
-	if len(args)%2 != 0 {
-		whereErr := fmt.Errorf("入参Where 必须成对出现（键、值），实际 %d 个；原生 SQL 片段请用 WhereArg", len(args))
-		fatalIfStrict(whereErr)
-		return nil, whereErr
-	}
-
-	conditions := make(map[string]any, len(args)/2)
-	for index := 0; index < len(args); index += 2 {
-		field, isString := args[index].(string)
-		if !isString {
-			wErr := fmt.Errorf("入参Where 的键必须是字符串，实际 %T", args[index])
-			fatalIfStrict(wErr)
-			return nil, wErr
-		}
-		conditions[field] = args[index+1]
-	}
-	return conditions, nil
 }
 
 // WhereIn 添加 WHERE field IN (values...) 条件
@@ -410,6 +353,16 @@ func (builder *Builder) DecodePoint(fieldNames ...string) *Builder {
 
 func (builder *Builder) ForceRows() *Builder {
 	builder.forceRows = true
+	return builder
+}
+
+func (builder *Builder) ForUpdate() *Builder {
+	if builder.trx == nil {
+		parseErr := fmt.Errorf("ForUpdate 只能在事务内使用：请用 mysql.Begin() 后 trans.Table(...) 创建查询")
+		fatalIfStrict(parseErr) // 严格模式下直接退出暴露问题
+		return builder
+	}
+	builder.forUpdate = true
 	return builder
 }
 
@@ -584,6 +537,10 @@ func (builder *Builder) buildQuery() (string, []any, error) {
 		query += fmt.Sprintf(" OFFSET %d", builder.offset)
 	}
 
+	if builder.forUpdate {
+		query += " FOR UPDATE"
+	}
+
 	args := builder.whereArgs
 	if len(builder.havingArgs) > 0 {
 		args = append(args, builder.havingArgs...)
@@ -654,9 +611,7 @@ func (builder *Builder) Paging(pageCurrent int64, pageSize ...int64) ([]map[stri
 //	rows := mysql.Table("tabUser").All("status", 1)
 //	rows := mysql.Table("tabUser").All(mysql.M("status", 1))
 func (builder *Builder) All(conditions ...any) ([]map[string]any, error) {
-	if builder.trx != nil {
-		return nil, errSelectInTrans
-	}
+
 	builder.Where(conditions...)
 	query, queryArgs, buildErr := builder.buildQuery()
 	if buildErr != nil {
@@ -1031,6 +986,60 @@ func (builder *Builder) Pluck(field string) ([]any, error) {
 		values = append(values, row[field])
 	}
 	return values, nil
+}
+
+// whereGroupClauses 把一组键值对条件转成「子句列表 + 参数」，组内按 AND 连接，参数顺序与占位符一致。
+func whereGroupClauses(group map[string]any) ([]string, []any, error) {
+	clauses := make([]string, 0, len(group))
+	groupArgs := make([]any, 0, len(group))
+	for rawKey, rawValue := range group {
+		clause, conditionArgs, conditionErr := buildWhereCondition(rawKey, rawValue)
+		if conditionErr != nil {
+			return nil, nil, conditionErr
+		}
+		clauses = append(clauses, clause)
+		groupArgs = append(groupArgs, conditionArgs...)
+	}
+	return clauses, groupArgs, nil
+}
+
+// whereConditions 把 Where 的入参归一成条件 map：
+//   - 只传一个 map[string]any（mysql.M 的返回值，或 All / Update / Delete 转发的条件 map）时直接用它；
+//   - 否则按「键、值」成对解析。
+//
+// 参数不合法时返回错误而绝不静默当「没有条件」：条件一旦丢掉，查询会捞全表，
+// 更新 / 删除会落到整张表上。
+func whereConditions(args []any) (map[string]any, error) {
+	switch len(args) {
+	case 0:
+		return nil, nil
+	case 1:
+		if args[0] == nil {
+			// 显式传 nil 等同没有条件（All(nil) / Delete(nil) 这类写法）
+			return nil, nil
+		}
+		if conditions, isMap := args[0].(map[string]any); isMap {
+			return conditions, nil
+		}
+	}
+
+	if len(args)%2 != 0 {
+		whereErr := fmt.Errorf("入参Where 必须成对出现（键、值），实际 %d 个；原生 SQL 片段请用 WhereArg", len(args))
+		fatalIfStrict(whereErr)
+		return nil, whereErr
+	}
+
+	conditions := make(map[string]any, len(args)/2)
+	for index := 0; index < len(args); index += 2 {
+		field, isString := args[index].(string)
+		if !isString {
+			wErr := fmt.Errorf("入参Where 的键必须是字符串，实际 %T", args[index])
+			fatalIfStrict(wErr)
+			return nil, wErr
+		}
+		conditions[field] = args[index+1]
+	}
+	return conditions, nil
 }
 
 // buildResult 将 *sql.Rows 转换为 []map[string]any

@@ -15,7 +15,7 @@ type rawSQLValue struct {
 }
 
 // Raw 构造一个原生 SQL 片段值，供 SET / INSERT 的值位置写表达式（如自增、函数调用）。
-// 用法: sqlite.Table("tabCount").Update(sqlite.M("countNum", sqlite.Raw("countNum + 1")), sqlite.M("countID", id))
+// 用法: sqlite.Table("tabCount").Where("countID", id).Update(sqlite.M("countNum", sqlite.Raw("countNum + 1")))
 // 注意: 片段不做参数化转义，调用方必须保证内容安全（不得把用户输入直接拼进来）。
 func Raw(sqlText string) any {
 	return rawSQLValue{sqlText: sqlText}
@@ -435,13 +435,13 @@ func (builder *Builder) Get(conditions ...any) (map[string]any, error) {
 
 // Paging 分页查询，返回列表数据与分页信息，pageSize 默认 20
 // 用法: rows, paging, pageErr := sqlite.Table("tabUser").Where("userState", 1).Paging(1, 20)
-func (builder *Builder) Paging(page int64, pageSize ...int64) ([]map[string]any, *PagingData, error) {
+func (builder *Builder) Paging(pageCurrent int64, pageSize ...int64) ([]map[string]any, *PagingData, error) {
 	var actualPageSize int64 = 20
 	if len(pageSize) > 0 {
 		actualPageSize = pageSize[0]
 	}
-	if page < 1 {
-		page = 1
+	if pageCurrent < 1 {
+		pageCurrent = 1
 	}
 	if actualPageSize < 1 {
 		actualPageSize = 20
@@ -465,7 +465,7 @@ func (builder *Builder) Paging(page int64, pageSize ...int64) ([]map[string]any,
 		//return nil, nil, fmt.Errorf("统计总数失败 [%s]: %w", countQuery, countErr)
 	}
 
-	builder.Limit(actualPageSize).Offset((page - 1) * actualPageSize)
+	builder.Limit(actualPageSize).Offset((pageCurrent - 1) * actualPageSize)
 	rows, listErr := builder.All()
 	if listErr != nil {
 		return nil, nil, listErr
@@ -476,7 +476,7 @@ func (builder *Builder) Paging(page int64, pageSize ...int64) ([]map[string]any,
 		Recode:  total,
 		Total:   totalPages,
 		Size:    uint64(actualPageSize),
-		Current: uint64(page),
+		Current: uint64(pageCurrent),
 	}, nil
 }
 
@@ -715,18 +715,17 @@ func (builder *Builder) buildInsertParts(data map[string]any) ([]string, []strin
 //	M("userNotes.", "_x") 生成 userNotes = (userNotes || ?)
 //
 // 不带后缀时直接赋值；Raw 片段优先于后缀解析。
-// conditions 写法与 Where 一致：Update(data, "userID", id) 或 Update(data, sqlite.M("userID", id))；
+// 条件用链式 Where / WhereOr 指定：sqlite.Table("t").Where("userID", id).Update(data)；
 // 没有条件会直接报错，禁止整表更新。
-func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, error) {
+func (builder *Builder) Update(data map[string]any) (uint64, error) {
 	if len(data) == 0 {
 		return 0, fmt.Errorf("更新数据不能为空")
 	}
-	builder.Where(conditions...)
 	if builder.whereParseErr != nil {
 		return 0, builder.whereParseErr
 	}
 	if len(builder.where) == 0 {
-		return 0, fmt.Errorf("禁止不带条件更新（%s）：请用 Where / WhereOr 或 Update 的 conditions 指定条件；确实要整表更新请显式写 WhereArg(\"1 = 1\")", builder.table)
+		return 0, fmt.Errorf("禁止不带条件更新（%s）：请用 Where / WhereOr 指定条件", builder.table)
 	}
 
 	setClauses, argList, buildErr := buildSetClauses(data)

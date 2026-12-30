@@ -59,13 +59,13 @@ func LoadList(params ListParams) ([]map[string]any, *mysql.PagingData, error) {
 
 `PagingData` 的 JSON 字段：`recode`（总记录数）、`total`（总页数）、`size`（每页条数）、`current`（当前页）。
 
-**`All` / `Get` / `Update` / `Delete` 的条件参数写法与 `Where` 完全一致**，两种都可：
+**`All` / `Get` / `Delete` 的条件参数写法与 `Where` 完全一致**；`Update` 必须先用 `Where` / `WhereOr` 链式指定条件，再调 `Update(data)`：
 
 ```go
 mysql.Table("tabActivities").Get("actID", request.ID)             // 键值对，最省事
 mysql.Table("tabActivities").Get(mysql.M("actID", request.ID))    // mysql.M 的 map
 mysql.Table("tabActivities").Get()                               // 无条件（查询允许；Update / Delete 会直接报错）
-mysql.Table("tabVoucher").Update(data, "voID", voID)              // Update 的条件同理
+mysql.Table("tabVoucher").Where("voID", voID).Update(data)        // Update 条件先 Where 再 Update
 mysql.Table("tabRefund").Delete("refID", refundID)                // Delete 的条件同理
 ```
 
@@ -292,9 +292,10 @@ mysql.M("countAppID", 1, "countDay", 20261002, "countNum", 20),
 ### 4.2 `Update`
 
 ```go
-// 直接赋值（第二个参数是条件，必须有）
+// 直接赋值（条件先 Where 再 Update，必须有）
 affected, updateErr := mysql.Table("tabVoucher").
-Update(mysql.M("voTitle", "双十一券", "voState", 1), mysql.M("voID", voID))
+Where("voID", voID).
+Update(mysql.M("voTitle", "双十一券", "voState", 1))
 // => UPDATE tabVoucher SET voState = ?, voTitle = ? WHERE voID = ?
 ```
 
@@ -312,15 +313,16 @@ SET 的键后缀（字段自运算）：
 ```go
 // 发行数量自增：不要再手拼 mysql.Raw("voNumber + n")
 _, updateErr := mysql.Table("tabVoucher").
-Update(mysql.M("voNumber+", request.Number), mysql.M("voID", request.VoID))
+Where("voID", request.VoID).
+Update(mysql.M("voNumber+", request.Number))
 // => UPDATE tabVoucher SET voNumber = voNumber + ? WHERE voID = ?
 
 // 位标记置位 / 清位
-mysql.Table("tabUser").Update(mysql.M("userFilter|", 8), mysql.M("userID", userID)) // 置位
-mysql.Table("tabUser").Update(mysql.M("userFilter!", 8), mysql.M("userID", userID))   // 清位
+mysql.Table("tabUser").Where("userID", userID).Update(mysql.M("userFilter|", 8)) // 置位
+mysql.Table("tabUser").Where("userID", userID).Update(mysql.M("userFilter!", 8))   // 清位
 
 // 备注追加
-mysql.Table("tabExpress").Update(mysql.M("expNotes.", "已联系"), mysql.M("expID", expID))
+mysql.Table("tabExpress").Where("expID", expID).Update(mysql.M("expNotes.", "已联系"))
 // => UPDATE tabExpress SET expNotes = CONCAT(expNotes, ?) WHERE expID = ?
 ```
 
@@ -329,7 +331,7 @@ mysql.Table("tabExpress").Update(mysql.M("expNotes.", "已联系"), mysql.M("exp
 **没有条件会直接报错**（防全表更新）：
 
 ```
-禁止不带条件更新（tabVoucher）：请用 Where / WhereOr 或 Update 的 conditions 指定条件；确实要整表更新请显式写 WhereArg("1 = 1")
+禁止不带条件更新（tabVoucher）：请用 Where / WhereOr 指定条件；确实要整表更新请显式写 WhereArg("1 = 1")
 ```
 
 ### 4.3 `Delete`
@@ -350,7 +352,7 @@ trans, beginErr := mysql.Begin()
 if beginErr != nil { return beginErr }
 
 // 事务里只允许写：Select / All / Get / Count / Value / Pluck / Paging 一律返回错误
-_, updateErr := trans.Table("tabVoucher").Update(mysql.M("voNumber+", n), mysql.M("voID", voID))
+_, updateErr := trans.Table("tabVoucher").Where("voID", voID).Update(mysql.M("voNumber+", n))
 if updateErr != nil { return updateErr }   // 写语句出错时构建器已自动整笔回滚，不需要手动 Rollback
 
 _, insertErr := trans.Table("tabVocIssue").Insert(mysql.M("visVoID", voID, "visNumber", n))

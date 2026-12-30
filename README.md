@@ -37,7 +37,7 @@ OrderBy("userID DESC").
 Paging(1, 20)
 
 // 3. 写入
-mysql.Table("tabVoucher").Update(mysql.M("voNumber+", 10), mysql.M("voID", voID)) // voNumber = voNumber + ?
+mysql.Table("tabVoucher").Where("voID", voID).Update(mysql.M("voNumber+", 10)) // voNumber = voNumber + ?
 mysql.Table("tabLog").Insert(mysql.M("logText", "hello"))
 
 // 4. 事务：只允许写，事务里做查询会直接返回错误
@@ -46,7 +46,7 @@ if beginErr != nil {
 return beginErr
 }
 defer trans.Rollback()
-if _, updateErr := trans.Table("tabOrder").Update(mysql.M("orderState", 2), mysql.M("orderID", orderID)); updateErr != nil {
+if _, updateErr := trans.Table("tabOrder").Where("orderID", orderID).Update(mysql.M("orderState", 2)); updateErr != nil {
 return updateErr
 }
 return trans.Commit()

@@ -46,9 +46,10 @@ func Demo() error {
 		OrderBy("userID DESC").
 		Paging(1, 20)                             // (数据, 分页信息, 错误)
 
-	// 改（第二个参数是条件，必须有；没有条件会报错）
+	// 改（条件先 Where 再 Update，必须有；没有条件会报错）
 	_, updateErr := sqlite.Table("tabUser").
-		Update(sqlite.M("userFlag|", 16), "userID", userID)   // userFlag = userFlag | ?
+		Where("userID", userID).
+		Update(sqlite.M("userFlag|", 16))   // userFlag = userFlag | ?
 
 	// 删（同样必须有条件）
 	_, deleteErr := sqlite.Table("tabUser").Delete("userID", userID)
@@ -81,13 +82,13 @@ builder.WhereArg("(userName || userNick) LIKE ?", kw)  // 原生片段（也是 
 builder.WhereOr(sqlite.M("userID", 1), sqlite.M("userID", 2))  // 多组：组内 AND、组间 OR
 ```
 
-`All` / `Get` / `Update` / `Delete` 的 conditions 参数写法与 `Where` 完全一致：
+`All` / `Get` / `Delete` 的 conditions 参数写法与 `Where` 完全一致；`Update` 必须先用 `Where` 链式指定条件：
 
 ```go
 sqlite.Table("tabUser").Get("userID", 1)
 sqlite.Table("tabUser").Get(sqlite.M("userID", 1))
 sqlite.Table("tabUser").All()                       // 无条件查询是允许的
-sqlite.Table("tabUser").Update(data, "userID", 1)
+sqlite.Table("tabUser").Where("userID", 1).Update(data)
 sqlite.Table("tabUser").Delete("userID", 1)
 ```
 
@@ -221,7 +222,7 @@ sqlite.Table("tabCount").Upsert(data, []string{"countAppID", "countDay"})   // D
 ### 4.3 `Update`
 
 ```go
-sqlite.Table("tabUser").Update(sqlite.M("userState", 0, "userName", "新名字"), "userID", id)
+sqlite.Table("tabUser").Where("userID", id).Update(sqlite.M("userState", 0, "userName", "新名字"))
 ```
 
 SET 的键后缀：
@@ -254,7 +255,7 @@ if beginErr != nil {
 if _, insertErr := trans.Table("tabOrder").Insert(order); insertErr != nil {
 	return insertErr   // 写语句出错时构建器已自动整笔回滚，不需要手动 Rollback
 }
-if _, updateErr := trans.Table("tabCount").Update(sqlite.M("countNum+", 1), "countID", countID); updateErr != nil {
+if _, updateErr := trans.Table("tabCount").Where("countID", countID).Update(sqlite.M("countNum+", 1)); updateErr != nil {
 	return updateErr
 }
 return trans.Commit()

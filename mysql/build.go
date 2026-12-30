@@ -91,7 +91,7 @@ func TableWithDB(db *sql.DB, table string) *Builder {
 }
 
 // Raw 构造一个原生 SQL 片段值，供 SET / INSERT 的值位置写 SQL 表达式（如字段自增）。
-// 用法: mysql.Table("tabVoucher").Update(mysql.M("voNumber", mysql.Raw("voNumber + 10")), mysql.M("voID", 1))
+// 用法: mysql.Table("tabVoucher").Where("voID", 1).Update(mysql.M("voNumber", mysql.Raw("voNumber + 10")))
 // 注意: 片段不做参数化转义，调用方必须保证内容安全（不得把用户输入直接拼进来）；
 // 片段内也不要写占位符 ?（参数只按 map 顺序拼接，片段里的 ? 取不到对应值）。
 func Raw(sqlText string) any {
@@ -593,10 +593,13 @@ func (builder *Builder) buildQuery() (string, []any, error) {
 }
 
 // Paging 分页查询，返回分页数据，pageSize 默认 20
-func (builder *Builder) Paging(page int64, pageSize ...int64) ([]map[string]any, *PagingData, error) {
+func (builder *Builder) Paging(pageCurrent int64, pageSize ...int64) ([]map[string]any, *PagingData, error) {
 	var actualPageSize int64 = 20
 	if len(pageSize) > 0 {
 		actualPageSize = pageSize[0]
+	}
+	if pageCurrent < 1 {
+		pageCurrent = 1
 	}
 
 	// 先查总数
@@ -620,7 +623,7 @@ func (builder *Builder) Paging(page int64, pageSize ...int64) ([]map[string]any,
 
 	// 查分页数据
 	if actualPageSize > 0 {
-		builder.Limit(actualPageSize).Offset((page - 1) * actualPageSize)
+		builder.Limit(actualPageSize).Offset((pageCurrent - 1) * actualPageSize)
 	}
 
 	rows, err := builder.All()
@@ -638,7 +641,7 @@ func (builder *Builder) Paging(page int64, pageSize ...int64) ([]map[string]any,
 		Recode:  total,
 		Total:   totalPages,
 		Size:    uint64(actualPageSize),
-		Current: uint64(page),
+		Current: uint64(pageCurrent),
 	}
 	return rows, p, nil
 }
@@ -844,15 +847,14 @@ func (builder *Builder) Insert(data map[string]any) (uint64, error) {
 //	mysql.M("voName.", "_x")  生成 voName = CONCAT(voName, ?)
 //
 // 不带后缀时直接赋值；mysql.Raw 片段优先于后缀解析。
-// conditions 写法与 Where 一致：Update(data, "voID", 1) 或 Update(data, mysql.M("voID", 1))；
+// 条件用链式 Where / WhereOr 指定：mysql.Table("t").Where("voID", 1).Update(data)；
 // 没有条件会直接报错，禁止整表更新。
-func (builder *Builder) Update(data map[string]any, conditions ...any) (uint64, error) {
-	builder.Where(conditions...)
+func (builder *Builder) Update(data map[string]any) (uint64, error) {
 	if builder.whereParseErr != nil {
 		return 0, builder.whereParseErr
 	}
 	if len(builder.where) == 0 {
-		noWhereErr := fmt.Errorf("禁止不带条件更新（%s）：请用 Where / WhereOr 或 Update 的 conditions 指定条件；确实要整表更新请显式写 WhereArg(\"1 = 1\")", builder.table)
+		noWhereErr := fmt.Errorf("禁止不带条件更新（%s）：请用 Where / WhereOr 指定条件", builder.table)
 		fatalIfStrict(noWhereErr)
 		return 0, noWhereErr
 	}
